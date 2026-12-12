@@ -10,71 +10,130 @@ import kotlin.math.sqrt
 
 object DigitOcr {
 
-    private const val TW = 12
+    private const val TW = 28
     private const val TH = 16
     private const val VEC_LEN = TW * TH
 
-    private data class GlyphTemplate(
-        val ch: Char,
+    private data class NumberTemplate(
+        val value: Long,
+        val label: String,
         val vec: FloatArray,
         val aspect: Float
     )
 
-    private val templates: List<GlyphTemplate> by lazy { buildTemplates() }
+    private val TARGET_ENTRIES: Array<Pair<Long, String>> = arrayOf(
+        2L to "2",
+        4L to "4",
+        8L to "8",
+        16L to "16",
+        32L to "32",
+        64L to "64",
+        128L to "128",
+        256L to "256",
+        512L to "512",
+        1024L to "1024",
+        2048L to "2048",
+        4096L to "4096",
+        8192L to "8192",
+        1024L to "1K",
+        2048L to "2K",
+        4096L to "4K",
+        8192L to "8K",
+        16384L to "16K",
+        32768L to "32K",
+        65536L to "64K",
+        65536L to "65K",
+        131072L to "128K",
+        131072L to "131K",
+        262144L to "256K",
+        262144L to "262K",
+        524288L to "512K",
+        524288L to "524K",
+        1048576L to "1M",
+        2097152L to "2M",
+        4194304L to "4M",
+        8388608L to "8M",
+        16777216L to "16M",
+        33554432L to "32M",
+        67108864L to "64M"
+    )
 
-    private fun buildTemplates(): List<GlyphTemplate> {
-        val chars = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'K', 'M', 'B', 'T')
+    private val templates: List<NumberTemplate> by lazy { buildTemplates() }
+
+    private fun buildTemplates(): List<NumberTemplate> {
+        val bwCanvas = 220
+        val bhCanvas = 76
+        val bmp = Bitmap.createBitmap(bwCanvas, bhCanvas, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val pixels = IntArray(bwCanvas * bhCanvas)
+
         val fonts = arrayOf(
             Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD),
             Typeface.DEFAULT_BOLD
         )
-        val out = ArrayList<GlyphTemplate>(chars.size * fonts.size)
-        val bmp = Bitmap.createBitmap(56, 68, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
+        val spacings = floatArrayOf(0.0f, -0.045f)
+
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 46f
             textAlign = Paint.Align.CENTER
         }
-        val pixels = IntArray(56 * 68)
+
+        val out = ArrayList<NumberTemplate>(TARGET_ENTRIES.size * 4)
 
         for (tf in fonts) {
             paint.typeface = tf
-            for (ch in chars) {
-                bmp.eraseColor(Color.BLACK)
-                canvas.drawText(ch.toString(), 28f, 50f, paint)
-                bmp.getPixels(pixels, 0, 56, 0, 0, 56, 68)
+            for (ls in spacings) {
+                paint.letterSpacing = ls
+                for ((value, label) in TARGET_ENTRIES) {
+                    bmp.eraseColor(Color.BLACK)
+                    canvas.drawText(label, bwCanvas / 2f, 54f, paint)
+                    bmp.getPixels(pixels, 0, bwCanvas, 0, 0, bwCanvas, bhCanvas)
 
-                var minX = 56; var maxX = -1
-                var minY = 68; var maxY = -1
-                for (y in 0 until 68) {
-                    val row = y * 56
-                    for (x in 0 until 56) {
-                        if (Color.red(pixels[row + x]) > 90) {
-                            if (x < minX) minX = x
-                            if (x > maxX) maxX = x
-                            if (y < minY) minY = y
-                            if (y > maxY) maxY = y
+                    var minX = bwCanvas; var maxX = -1
+                    var minY = bhCanvas; var maxY = -1
+                    for (y in 0 until bhCanvas) {
+                        val row = y * bwCanvas
+                        for (x in 0 until bwCanvas) {
+                            if (Color.red(pixels[row + x]) > 95) {
+                                if (x < minX) minX = x
+                                if (x > maxX) maxX = x
+                                if (y < minY) minY = y
+                                if (y > maxY) maxY = y
+                            }
                         }
                     }
-                }
-                if (maxX <= minX || maxY <= minY) continue
+                    if (maxX <= minX || maxY <= minY) continue
 
-                val bw = (maxX - minX + 1).toFloat()
-                val bh = (maxY - minY + 1).toFloat()
-                val raw = FloatArray(VEC_LEN)
-                for (ty in 0 until TH) {
-                    val sy = (minY + ((ty + 0.5f) / TH) * bh).toInt().coerceIn(minY, maxY)
-                    val row = sy * 56
-                    for (tx in 0 until TW) {
-                        val sx = (minX + ((tx + 0.5f) / TW) * bw).toInt().coerceIn(minX, maxX)
-                        raw[ty * TW + tx] = Color.red(pixels[row + sx]) / 255f
+                    val bw = (maxX - minX + 1).toFloat()
+                    val bh = (maxY - minY + 1).toFloat()
+                    val raw = FloatArray(VEC_LEN)
+
+                    for (ty in 0 until TH) {
+                        val y0 = (minY + (ty * bh) / TH).toInt().coerceIn(minY, maxY)
+                        val y1 = (minY + ((ty + 1) * bh) / TH).toInt().coerceIn(y0, maxY)
+                        for (tx in 0 until TW) {
+                            val x0 = (minX + (tx * bw) / TW).toInt().coerceIn(minX, maxX)
+                            val x1 = (minX + ((tx + 1) * bw) / TW).toInt().coerceIn(x0, maxX)
+                            var sum = 0f
+                            var tot = 0
+                            for (yy in y0..y1) {
+                                val row = yy * bwCanvas
+                                for (xx in x0..x1) {
+                                    sum += if (Color.red(pixels[row + xx]) > 95) 1f else 0f
+                                    tot++
+                                }
+                            }
+                            raw[ty * TW + tx] = if (tot > 0) sum / tot else 0f
+                        }
                     }
+
+                    val norm = normalize(raw) ?: continue
+                    out.add(NumberTemplate(value, label, norm, bw / bh))
                 }
-                val norm = normalize(raw) ?: continue
-                out.add(GlyphTemplate(ch, norm, bw / bh))
             }
         }
+
         bmp.recycle()
         return out
     }
@@ -96,27 +155,29 @@ object DigitOcr {
         return res
     }
 
-    fun classifyGlyph(
+    fun classifyWholeMask(
         mask: BooleanArray,
         mw: Int,
         minX: Int,
         maxX: Int,
         minY: Int,
         maxY: Int
-    ): Pair<Char, Float> {
+    ): Pair<Long, Float> {
         val bw = (maxX - minX + 1).toFloat()
         val bh = (maxY - minY + 1).toFloat()
-        if (bw < 1f || bh < 3f) return Pair('?', -1f)
+        if (bw < 4f || bh < 8f) return Pair(0L, 0f)
 
         val aspect = bw / bh
         val raw = FloatArray(VEC_LEN)
+
         for (ty in 0 until TH) {
             val y0 = (minY + (ty * bh) / TH).toInt().coerceIn(minY, maxY)
             val y1 = (minY + ((ty + 1) * bh) / TH).toInt().coerceIn(y0, maxY)
             for (tx in 0 until TW) {
                 val x0 = (minX + (tx * bw) / TW).toInt().coerceIn(minX, maxX)
                 val x1 = (minX + ((tx + 1) * bw) / TW).toInt().coerceIn(x0, maxX)
-                var hit = 0; var tot = 0
+                var hit = 0
+                var tot = 0
                 for (yy in y0..y1) {
                     val row = yy * mw
                     for (xx in x0..x1) {
@@ -128,72 +189,26 @@ object DigitOcr {
             }
         }
 
-        val vec = normalize(raw) ?: return Pair('?', -1f)
-        var bestCh = '?'
+        val vec = normalize(raw) ?: return Pair(0L, 0f)
+        var bestVal = 0L
         var bestScore = -99f
 
         for (t in templates) {
+            val aspectDiff = abs(aspect - t.aspect)
+            if (aspectDiff > 0.55f) continue
             var dot = 0f
             for (i in 0 until VEC_LEN) dot += vec[i] * t.vec[i]
-            val aspectPen = abs(aspect - t.aspect) * 0.32f
-            val sc = dot - aspectPen
-            if (sc > bestScore) {
-                bestScore = sc
-                bestCh = t.ch
+            val score = dot - aspectDiff * 0.42f
+            if (score > bestScore) {
+                bestScore = score
+                bestVal = t.value
             }
         }
-        return Pair(bestCh, bestScore)
-    }
 
-    fun parsePowerOf2(rawText: String): Pair<Long, Float> {
-        val s = rawText.trim().uppercase()
-        if (s.isEmpty() || s.contains('?')) return Pair(0L, 0f)
-
-        val last = s.last()
-        val multExp = when (last) {
-            'K' -> 10
-            'M' -> 20
-            'B' -> 30
-            'T' -> 40
-            else -> 0
-        }
-
-        val numPart = if (multExp > 0) s.dropLast(1) else s
-        val num = numPart.toLongOrNull() ?: return Pair(0L, 0f)
-        if (num <= 0L) return Pair(0L, 0f)
-
-        if (multExp == 0) {
-            // Chính xác lũy thừa của 2 (2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048...)
-            if (num >= 2L && (num and (num - 1L)) == 0L) {
-                return Pair(num, 1.0f)
-            }
-            // Nếu OCR lệch nhẹ 1 chữ số (ví dụ 68 -> 64, 126 -> 128), khớp về lũy thừa 2 gần nhất cùng độ dài
-            var bestP2 = 0L
-            var bestRel = 1.0
-            for (e in 1..20) {
-                val p = 1L shl e
-                if (p.toString().length != numPart.length) continue
-                val rel = abs(num - p).toDouble() / p.toDouble()
-                if (rel < bestRel) {
-                    bestRel = rel
-                    bestP2 = p
-                }
-            }
-            return if (bestP2 > 0L && bestRel <= 0.16) Pair(bestP2, 0.55f) else Pair(0L, 0f)
+        return if (bestVal > 0L && bestScore >= 0.36f) {
+            Pair(bestVal, bestScore)
         } else {
-            // Dạng rút gọn 1K, 2K, 4K, 8K, 16K, 32K, 64K/65K, 128K/131K...
-            var bestP2 = 0L
-            var bestRel = 1.0
-            val approx = num.toDouble() * (1L shl multExp).toDouble()
-            for (e in multExp..(multExp + 10).coerceAtMost(50)) {
-                val p = 1L shl e
-                val rel = abs(approx - p.toDouble()) / p.toDouble()
-                if (rel < bestRel) {
-                    bestRel = rel
-                    bestP2 = p
-                }
-            }
-            return if (bestP2 > 0L && bestRel <= 0.18) Pair(bestP2, 0.92f) else Pair(0L, 0f)
+            Pair(0L, 0f)
         }
     }
 

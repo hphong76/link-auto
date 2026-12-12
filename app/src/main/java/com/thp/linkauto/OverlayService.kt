@@ -103,10 +103,10 @@ class OverlayService : Service() {
         val chId = "linkauto_ch"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(
-            NotificationChannel(chId, "LinkAuto v1.0 Service", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(chId, "LinkAuto v1.1 Service", NotificationManager.IMPORTANCE_LOW)
         )
         val notif = Notification.Builder(this, chId)
-            .setContentTitle("LinkAuto v1.0 • 2248 AI")
+            .setContentTitle("LinkAuto v1.1 • 2248 AI")
             .setContentText("Đang chạy thanh điều khiển nổi & AI HUD")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
@@ -348,7 +348,7 @@ class OverlayService : Service() {
         }
 
         val header = TextView(this).apply {
-            text = "🔷 LINK AUTO v1.0 • 2248 AI (Kéo di chuyển)"
+            text = "🔷 LINK AUTO v1.1 • 2248 AI (Kéo di chuyển)"
             setTextColor(Color.rgb(95, 240, 255))
             textSize = 11f
         }
@@ -400,7 +400,7 @@ class OverlayService : Service() {
                 retryKey = null
                 consecutiveFails = 0
                 updateKeepScreenOn()
-                updateStatus("LinkAuto v1.0 đang tự chơi 2248...")
+                updateStatus("LinkAuto v1.1 đang tự chơi 2248...")
                 runAutoLoop()
             } else {
                 btnAuto?.text = "▶ AUTO"
@@ -502,7 +502,7 @@ class OverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 20
-            y = 75
+            y = 28
         }
 
         var dX = 0f; var dY = 0f
@@ -820,7 +820,7 @@ class OverlayService : Service() {
     private fun executeSingleMove(isAuto: Boolean) {
         val acc = LinkAutoService.instance
         if (acc == null) {
-            updateStatus("⚠ Chưa bật Dịch vụ Hỗ trợ (LinkAuto v1.0)!")
+            updateStatus("⚠ Chưa bật Dịch vụ Hỗ trợ (LinkAuto v1.1)!")
             autoRunning = false
             mainHandler.post { btnAuto?.text = "▶ AUTO" }
             updateKeepScreenOn()

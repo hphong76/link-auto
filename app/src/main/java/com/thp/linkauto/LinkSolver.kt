@@ -28,13 +28,26 @@ object LinkSolver {
     const val COLS = 5
     const val ROWS = 8
 
+    private data class CompBox(
+        val nodes: IntArray,
+        val minX: Int,
+        val maxX: Int,
+        val minY: Int,
+        val maxY: Int
+    ) {
+        val gw: Int get() = maxX - minX + 1
+        val gh: Int get() = maxY - minY + 1
+        val cy: Float get() = (minY + maxY) / 2f
+    }
+
     private data class RawCell(
         val r: Int,
         val c: Int,
         val bgR: Int,
         val bgG: Int,
         val bgB: Int,
-        val charCount: Int,
+        val textIsDark: Boolean,
+        val aspect: Float,
         val ocrVal: Long,
         val ocrConf: Float,
         val hasDiamond: Boolean
@@ -42,20 +55,21 @@ object LinkSolver {
 
     private data class KnownColor(
         val value: Long,
-        val charCount: Int,
+        val isDark: Boolean,
+        val minAspect: Float,
+        val maxAspect: Float,
         val r: Int,
         val g: Int,
         val b: Int
     )
 
-    // Bảng màu chuẩn từ chính game 2248 (chỉ làm điểm phụ khi khớp số lượng chữ số)
     private val KNOWN_COLORS = arrayOf(
-        KnownColor(2L, 1, 155, 114, 207),
-        KnownColor(4L, 1, 132, 182, 232),
-        KnownColor(8L, 1, 98, 168, 142),
-        KnownColor(16L, 2, 212, 125, 68),
-        KnownColor(32L, 2, 206, 106, 133),
-        KnownColor(64L, 2, 232, 190, 74)
+        KnownColor(2L, false, 0.35f, 0.90f, 155, 114, 207),
+        KnownColor(4L, false, 0.35f, 0.92f, 132, 182, 232),
+        KnownColor(8L, false, 0.35f, 0.90f, 98, 168, 142),
+        KnownColor(16L, false, 0.85f, 1.45f, 212, 125, 68),
+        KnownColor(32L, false, 0.95f, 1.55f, 206, 106, 133),
+        KnownColor(64L, true, 0.95f, 1.60f, 232, 190, 74)
     )
 
     private fun rgbDist(r1: Int, g1: Int, b1: Int, r2: Int, g2: Int, b2: Int): Double {
@@ -82,7 +96,6 @@ object LinkSolver {
 
     private fun isTilePixel(p: Int): Boolean = pixelLum(p) > 48.0 && pixelChroma(p) > 22
 
-    // Tự động nhận diện khung lưới 5x8 trên nền tối của game 2248
     fun autoDetectGrid(bmp: Bitmap): RectF? {
         val w = bmp.width
         val h = bmp.height
@@ -112,7 +125,6 @@ object LinkSolver {
             rowHasTiles[ry] = hits.toFloat() / xSamples >= 0.45f
         }
 
-        // Tìm tất cả các dải ngang (mỗi hàng gạch là 1 dải)
         val bands = ArrayList<Pair<Int, Int>>(12)
         var curStart = -1
         for (ry in 0 until scanH) {
@@ -126,7 +138,6 @@ object LinkSolver {
         if (curStart != -1 && scanH - curStart >= 30) bands.add(Pair(curStart, scanH - 1))
         if (bands.size < 6) return null
 
-        // Chọn đúng 8 dải liên tiếp có chiều cao đều nhau nhất (lưới 8 hàng)
         val pickedBands = if (bands.size == 8) {
             bands
         } else if (bands.size > 8) {
@@ -154,7 +165,6 @@ object LinkSolver {
         val topY = yStart + pickedBands.first().first
         val botY = yStart + pickedBands.last().second
 
-        // Quét ngang trong các dải gạch để khóa chính xác mép trái/phải của 5 cột
         val colHits = IntArray(w)
         var totalBandRows = 0
         for ((bTop, bBot) in pickedBands) {
@@ -185,7 +195,6 @@ object LinkSolver {
         val ratio = detH / detW
         if (ratio < 1.25f || ratio > 2.10f) return null
 
-        // Nới nhẹ 1 nửa khe hở ra 4 phía để tâm mỗi ô (c + 0.5) * cw trùng khít tâm gạch
         val halfGapX = (detW / COLS) * 0.065f
         val halfGapY = (detH / ROWS) * 0.065f
         return RectF(
@@ -257,14 +266,12 @@ object LinkSolver {
             return bBuf[ly * bw + lx]
         }
 
-        // Lấy trung vị 18 điểm vành trong ô (bỏ qua góc trên-phải nơi đặt icon kim cương 💎)
+        // Lấy trung vị màu nền từ 16 điểm tránh vùng góc kim cương & vương miện phía trên
         val ringPts = arrayOf(
-            Pair(0.18f, 0.18f), Pair(0.34f, 0.18f), Pair(0.50f, 0.18f),
-            Pair(0.18f, 0.35f), Pair(0.18f, 0.50f), Pair(0.18f, 0.68f),
-            Pair(0.18f, 0.82f), Pair(0.35f, 0.82f), Pair(0.50f, 0.82f),
-            Pair(0.65f, 0.82f), Pair(0.82f, 0.82f), Pair(0.82f, 0.66f),
-            Pair(0.82f, 0.50f), Pair(0.24f, 0.24f), Pair(0.24f, 0.76f),
-            Pair(0.76f, 0.76f), Pair(0.45f, 0.22f), Pair(0.55f, 0.78f)
+            Pair(0.16f, 0.28f), Pair(0.16f, 0.44f), Pair(0.16f, 0.60f), Pair(0.16f, 0.76f),
+            Pair(0.84f, 0.42f), Pair(0.84f, 0.58f), Pair(0.84f, 0.74f), Pair(0.24f, 0.84f),
+            Pair(0.38f, 0.84f), Pair(0.50f, 0.84f), Pair(0.62f, 0.84f), Pair(0.76f, 0.84f),
+            Pair(0.24f, 0.22f), Pair(0.24f, 0.76f), Pair(0.76f, 0.76f), Pair(0.50f, 0.78f)
         )
         val rA = IntArray(ringPts.size)
         val gA = IntArray(ringPts.size)
@@ -278,88 +285,86 @@ object LinkSolver {
         val bgR = rA[m]; val bgG = gA[m]; val bgB = bA[m]
         val bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB
 
-        // Kiểm tra góc trên-phải xem có viên kim cương xanh sáng hay không
+        // Kiểm tra icon kim cương xanh ở góc trên-phải
         var cyanHits = 0
         for (iy in 0..3) {
-            val py = (cTop + ch * (0.12f + iy * 0.055f)).toInt()
+            val py = (cTop + ch * (0.11f + iy * 0.055f)).toInt()
             for (ix in 0..3) {
                 val px = (cLeft + cw * (0.68f + ix * 0.06f)).toInt()
                 val p = pxAt(px, py)
                 val pr = Color.red(p); val pg = Color.green(p); val pb = Color.blue(p)
-                if (pb > 180 && pg > 160 && pb - pr > 60 && colorDiff(pr, pg, pb, bgR, bgG, bgB) > 55.0) {
+                if (pb > 175 && pg > 155 && pb - pr > 55 && colorDiff(pr, pg, pb, bgR, bgG, bgB) > 52.0) {
                     cyanHits++
                 }
             }
         }
         val hasDiamond = cyanHits >= 4
 
-        // Quét vùng lõi chứa chữ số ở giữa ô
-        val x0 = (cLeft + cw * 0.13f).toInt()
-        val x1 = (cLeft + cw * 0.87f).toInt()
-        val y0 = (cTop + ch * 0.24f).toInt()
-        val y1 = (cTop + ch * 0.76f).toInt()
-        val step = if (cw >= 140f) 2 else 1
-        val mw = ((x1 - x0) / step) + 1
-        val mh = ((y1 - y0) / step) + 1
-        if (mw < 8 || mh < 8) {
-            return RawCell(r, c, bgR, bgG, bgB, 0, 0L, 0f, hasDiamond)
+        // Quét full độ phân giải (step = 1) vùng lõi chứa chữ số ở giữa ô
+        val x0 = (cLeft + cw * 0.09f).toInt()
+        val x1 = (cLeft + cw * 0.91f).toInt()
+        val y0 = (cTop + ch * 0.26f).toInt()
+        val y1 = (cTop + ch * 0.77f).toInt()
+        val mw = (x1 - x0 + 1).coerceAtLeast(1)
+        val mh = (y1 - y0 + 1).coerceAtLeast(1)
+        if (mw < 16 || mh < 14) {
+            return RawCell(r, c, bgR, bgG, bgB, false, 0f, 0L, 0f, hasDiamond)
         }
 
-        // Xác định chữ màu SÁNG (trắng) hay TỐI (đen như ô 64 vàng)
-        var brightCnt = 0
+        // Xác định chữ TRẮNG hay chữ ĐEN dựa trên pixel không màu (bỏ qua vương miện/sao/kim cương có màu rực)
+        var whiteCnt = 0
         var darkCnt = 0
-        for (gy in (mh / 4)..(mh * 3 / 4)) {
-            val py = y0 + gy * step
-            for (gx in 0 until mw) {
-                val px = x0 + gx * step
-                val p = pxAt(px, py)
+        val cy0 = (mh * 0.20f).toInt()
+        val cy1 = (mh * 0.80f).toInt()
+        val cx0 = (mw * 0.18f).toInt()
+        val cx1 = (mw * 0.82f).toInt()
+        for (gy in cy0..cy1 step 2) {
+            val py = y0 + gy
+            for (gx in cx0..cx1 step 2) {
+                val p = pxAt(x0 + gx, py)
                 val lum = pixelLum(p)
-                val diff = colorDiff(Color.red(p), Color.green(p), Color.blue(p), bgR, bgG, bgB)
-                if (diff > 55.0) {
-                    if (lum > bgLum + 35.0) brightCnt++
-                    else if (lum < bgLum - 35.0) darkCnt++
+                val chm = pixelChroma(p)
+                if (lum > 192.0 && chm < 50 && lum - bgLum > 22.0) {
+                    whiteCnt++
+                } else if (lum < 92.0 && chm < 52 && bgLum - lum > 52.0) {
+                    darkCnt++
                 }
             }
         }
-        val textIsDark = darkCnt > brightCnt * 1.4 && darkCnt >= 10
+        val textIsDark = darkCnt > whiteCnt && darkCnt >= 10
 
-        val mask = BooleanArray(mw * mh)
+        val rawMask = BooleanArray(mw * mh)
         for (gy in 0 until mh) {
-            val py = y0 + gy * step
+            val py = y0 + gy
             val rowOff = gy * mw
             for (gx in 0 until mw) {
-                // Tránh dính góc trên-phải nếu có kim cương
-                if (hasDiamond && gx > mw * 0.74f && gy < mh * 0.26f) continue
-                val px = x0 + gx * step
-                val p = pxAt(px, py)
+                if (hasDiamond && gx > mw * 0.76f && gy < mh * 0.24f) continue
+                val p = pxAt(x0 + gx, py)
                 val lum = pixelLum(p)
-                val diff = colorDiff(Color.red(p), Color.green(p), Color.blue(p), bgR, bgG, bgB)
-                val match = if (textIsDark) {
-                    diff > 52.0 && lum < bgLum - 32.0
+                val chm = pixelChroma(p)
+                val isInk = if (textIsDark) {
+                    lum < 104.0 && chm < 58 && (bgLum - lum) > 45.0
                 } else {
-                    diff > 52.0 && lum > bgLum + 32.0
+                    lum > 186.0 && chm < 56 && (lum - bgLum) > 20.0
                 }
-                if (match) mask[rowOff + gx] = true
+                if (isInk) rawMask[rowOff + gx] = true
             }
         }
 
-        // Tìm các cụm chữ số tách biệt theo 8-liên thông (bước +-1 để không dính 2 số cạnh nhau)
-        data class GlyphBox(val minX: Int, val maxX: Int, val minY: Int, val maxY: Int)
-        val boxes = ArrayList<GlyphBox>(6)
+        // Lọc cụm liên thông 4-hướng ở độ phân giải gốc để bỏ hoàn toàn viền, sao góc, chấm sáng kim cương
         val visited = BooleanArray(mw * mh)
         val queue = IntArray(mw * mh)
+        val comps = ArrayList<CompBox>(8)
+        val minArea = (mh * 0.45f).toInt().coerceAtLeast(18)
 
-        val minH = (mh * 0.24f).toInt().coerceAtLeast(5)
-        val maxH = (mh * 0.88f).toInt()
-        val minArea = (minH * 2).coerceAtLeast(8)
-
-        for (i in mask.indices) {
-            if (!mask[i] || visited[i]) continue
+        for (i in rawMask.indices) {
+            if (!rawMask[i] || visited[i]) continue
             var qh = 0; var qt = 0
             var gMinX = Int.MAX_VALUE; var gMaxX = -1
             var gMinY = Int.MAX_VALUE; var gMaxY = -1
             visited[i] = true
             queue[qt++] = i
+
             while (qh < qt) {
                 val cur = queue[qh++]
                 val gx = cur % mw
@@ -369,48 +374,52 @@ object LinkSolver {
                 if (gy < gMinY) gMinY = gy
                 if (gy > gMaxY) gMaxY = gy
 
-                for (dy in -1..1) {
-                    val ny = gy + dy
-                    if (ny !in 0 until mh) continue
-                    val nRow = ny * mw
-                    for (dx in -1..1) {
-                        val nx = gx + dx
-                        if (nx !in 0 until mw) continue
-                        val ni = nRow + nx
-                        if (mask[ni] && !visited[ni]) {
-                            visited[ni] = true
-                            queue[qt++] = ni
-                        }
-                    }
-                }
+                if (gx > 0 && rawMask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = true; queue[qt++] = cur - 1 }
+                if (gx + 1 < mw && rawMask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = true; queue[qt++] = cur + 1 }
+                if (gy > 0 && rawMask[cur - mw] && !visited[cur - mw]) { visited[cur - mw] = true; queue[qt++] = cur - mw }
+                if (gy + 1 < mh && rawMask[cur + mw] && !visited[cur + mw]) { visited[cur + mw] = true; queue[qt++] = cur + mw }
             }
+
             val gh = gMaxY - gMinY + 1
             val gw = gMaxX - gMinX + 1
-            if (qt >= minArea && gh in minH..maxH && gw >= 2) {
-                boxes.add(GlyphBox(gMinX, gMaxX, gMinY, gMaxY))
+            val cy = (gMinY + gMaxY) / 2f
+            if (qt >= minArea && gh >= (mh * 0.22f).toInt() && gh <= (mh * 0.92f).toInt() && gw >= 3) {
+                // Bỏ qua vật thể lạ nằm sát mép trên/dưới (vương miện, chấm trang trí)
+                if (cy in (mh * 0.22f)..(mh * 0.80f)) {
+                    comps.add(CompBox(queue.copyOf(qt), gMinX, gMaxX, gMinY, gMaxY))
+                }
             }
         }
 
-        if (boxes.isEmpty()) {
-            return RawCell(r, c, bgR, bgG, bgB, 0, 0L, 0f, hasDiamond)
+        if (comps.isEmpty()) {
+            return RawCell(r, c, bgR, bgG, bgB, textIsDark, 0f, 0L, 0f, hasDiamond)
         }
 
-        // Lọc bỏ nhiễu lệch hàng dọc quá xa so với chiều cao chữ chính
-        val maxBoxH = boxes.maxOf { it.maxY - it.minY + 1 }
-        val filtered = boxes.filter { (it.maxY - it.minY + 1) >= maxBoxH * 0.62f }.sortedBy { it.minX }
+        val maxH = comps.maxOf { it.gh }
+        val tallComps = comps.filter { it.gh >= maxH * 0.72f }
+        val refCy = if (tallComps.isNotEmpty()) tallComps.map { it.cy }.average().toFloat() else mh / 2f
 
-        val sb = StringBuilder()
-        var scoreSum = 0f
-        for (b in filtered) {
-            val (ch, sc) = DigitOcr.classifyGlyph(mask, mw, b.minX, b.maxX, b.minY, b.maxY)
-            sb.append(ch)
-            scoreSum += sc.coerceAtLeast(0f)
+        val kept = comps.filter {
+            it.gh >= maxH * 0.62f && abs(it.cy - refCy) <= maxH * 0.36f
         }
-        val avgScore = if (filtered.isNotEmpty()) scoreSum / filtered.size else 0f
-        val (parsedVal, parseWeight) = DigitOcr.parsePowerOf2(sb.toString())
-        val finalConf = if (parsedVal > 0L) (avgScore * parseWeight).coerceIn(0.1f, 1.5f) else 0f
+        if (kept.isEmpty()) {
+            return RawCell(r, c, bgR, bgG, bgB, textIsDark, 0f, 0L, 0f, hasDiamond)
+        }
 
-        return RawCell(r, c, bgR, bgG, bgB, filtered.size, parsedVal, finalConf, hasDiamond)
+        val cleanMask = BooleanArray(mw * mh)
+        var minX = Int.MAX_VALUE; var maxX = -1
+        var minY = Int.MAX_VALUE; var maxY = -1
+        for (cp in kept) {
+            if (cp.minX < minX) minX = cp.minX
+            if (cp.maxX > maxX) maxX = cp.maxX
+            if (cp.minY < minY) minY = cp.minY
+            if (cp.maxY > maxY) maxY = cp.maxY
+            for (node in cp.nodes) cleanMask[node] = true
+        }
+
+        val aspect = (maxX - minX + 1).toFloat() / (maxY - minY + 1).toFloat()
+        val (ocrVal, ocrConf) = DigitOcr.classifyWholeMask(cleanMask, mw, minX, maxX, minY, maxY)
+        return RawCell(r, c, bgR, bgG, bgB, textIsDark, aspect, ocrVal, ocrConf, hasDiamond)
     }
 
     fun scanBoard(bmp: Bitmap, cfg: ConfigStore): BoardScan {
@@ -443,14 +452,15 @@ object LinkSolver {
             }
         }
 
-        // Gom cụm các ô cùng màu nền + cùng số lượng chữ số để bỏ phiếu đồng thuận (chống đọc lỗi lẻ)
+        // Chỉ gom cụm các ô cùng MÀU NỀN + cùng CHỮ SÁNG/TỐI + cùng TỈ LỆ KHUNG CHỮ (không bao giờ trộn 16 với 128 hay 64 với 8!)
         val clusters = ArrayList<MutableList<RawCell>>()
         for (cell in rawList) {
             var matched: MutableList<RawCell>? = null
             for (cl in clusters) {
                 val rep = cl[0]
-                if (rep.charCount == cell.charCount &&
-                    rgbDist(rep.bgR, rep.bgG, rep.bgB, cell.bgR, cell.bgG, cell.bgB) < 22.0
+                if (rep.textIsDark == cell.textIsDark &&
+                    abs(rep.aspect - cell.aspect) < 0.16f &&
+                    rgbDist(rep.bgR, rep.bgG, rep.bgB, cell.bgR, cell.bgG, cell.bgB) < 18.0
                 ) {
                     matched = cl
                     break
@@ -466,27 +476,38 @@ object LinkSolver {
         for (cl in clusters) {
             val votes = HashMap<Long, Float>()
             var sr = 0L; var sg = 0L; var sb = 0L
+            var aspSum = 0f
             for (cell in cl) {
                 sr += cell.bgR; sg += cell.bgG; sb += cell.bgB
+                aspSum += cell.aspect
                 if (cell.ocrVal > 0L) {
-                    votes[cell.ocrVal] = (votes[cell.ocrVal] ?: 0f) + (0.6f + cell.ocrConf)
+                    votes[cell.ocrVal] = (votes[cell.ocrVal] ?: 0f) + cell.ocrConf
                 }
             }
             val avgR = (sr / cl.size).toInt()
             val avgG = (sg / cl.size).toInt()
             val avgB = (sb / cl.size).toInt()
-            val cCount = cl[0].charCount
+            val avgAsp = aspSum / cl.size
+            val isDark = cl[0].textIsDark
 
-            // Thêm phiếu hỗ trợ nhẹ từ bảng màu gốc 2..64 nếu khớp cả màu lẫn số chữ số
             for (kc in KNOWN_COLORS) {
-                if (kc.charCount == cCount && rgbDist(avgR, avgG, avgB, kc.r, kc.g, kc.b) < 38.0) {
-                    votes[kc.value] = (votes[kc.value] ?: 0f) + 1.15f
+                if (kc.isDark == isDark &&
+                    avgAsp in kc.minAspect..kc.maxAspect &&
+                    rgbDist(avgR, avgG, avgB, kc.r, kc.g, kc.b) < 32.0
+                ) {
+                    votes[kc.value] = (votes[kc.value] ?: 0f) + 0.35f
                 }
             }
 
-            val bestVal = votes.maxByOrNull { it.value }?.key ?: 0L
+            val topVote = votes.maxByOrNull { it.value }
+            val clusterVal = if (topVote != null && topVote.value >= 0.45f) topVote.key else 0L
+
             for (cell in cl) {
-                val v = if (bestVal > 0L) bestVal else cell.ocrVal
+                val v = when {
+                    cell.ocrConf >= 0.72f -> cell.ocrVal
+                    clusterVal > 0L -> clusterVal
+                    else -> cell.ocrVal
+                }
                 grid[cell.r][cell.c] = v
                 if (v > 0L) validCells++
             }
@@ -531,7 +552,6 @@ object LinkSolver {
                 val startVal = grid[sr][sc]
                 if (startVal <= 0L) continue
 
-                // Bỏ qua nhanh nếu không có ô kề nào bằng startVal
                 var hasPair = false
                 for (dr in -1..1) {
                     for (dc in -1..1) {
@@ -557,7 +577,6 @@ object LinkSolver {
                     val resVal = nextPowerOf2(sum)
                     val resExp = log2Val(resVal)
 
-                    // Kiểm tra xem ô kết quả có đứng cạnh ô cùng số (hoặc gấp đôi) để nối tiếp lượt sau không
                     var nextMatchBonus = 0.0
                     for (dr in -1..1) {
                         for (dc in -1..1) {
@@ -573,7 +592,6 @@ object LinkSolver {
                         }
                     }
 
-                    // Thưởng nếu tổng chuỗi khít đẹp với lũy thừa của 2 (không phí gạch)
                     val fillRatio = sum.toDouble() / resVal.toDouble()
                     val exactBonus = if (sum == resVal) 10.0 else if (fillRatio >= 0.75) 4.0 else -5.0
                     val tierUpBonus = if (resVal > maxTile) 22.0 else 0.0
@@ -605,7 +623,6 @@ object LinkSolver {
                     val cr = pathR[len - 1]
                     val cc = pathC[len - 1]
 
-                    // Thu thập hàng xóm hợp lệ, ưu tiên ăn ô tăng bậc hoặc ăn kim cương trước
                     val nextR = IntArray(8)
                     val nextC = IntArray(8)
                     val nextPrio = IntArray(8)
@@ -640,7 +657,6 @@ object LinkSolver {
                         }
                     }
 
-                    // Sắp xếp ưu tiên nhanh (insertion sort trên tối đa 8 phần tử)
                     for (i in 1 until nCnt) {
                         val tr = nextR[i]; val tc = nextC[i]; val tp = nextPrio[i]
                         var j = i - 1

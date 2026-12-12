@@ -77,7 +77,7 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-        root.addView(titleText("🔷 LINK AUTO v1.0 • 2248 AI"))
+        root.addView(titleText("🔷 LINK AUTO v1.1 • 2248 AI"))
 
         tvOverlayStatus = labelText("1. Quyền nổi Overlay: ...")
         root.addView(tvOverlayStatus)
@@ -87,7 +87,7 @@ class MainActivity : Activity() {
             )
         })
 
-        tvAccStatus = labelText("2. Dịch vụ Hỗ trợ (LinkAuto v1.0): ...")
+        tvAccStatus = labelText("2. Dịch vụ Hỗ trợ (LinkAuto v1.1): ...")
         root.addView(tvAccStatus)
         root.addView(styledBtn("Mở Cài Đặt Dịch Vụ Hỗ Trợ", Color.rgb(42, 72, 120)) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -147,7 +147,7 @@ class MainActivity : Activity() {
         root.addView(tvDelay)
         root.addView(sbDelay)
 
-        root.addView(styledBtn("🚀 BẬT TOOL OVERLAY v1.0", Color.rgb(24, 155, 92)) {
+        root.addView(styledBtn("🚀 BẬT TOOL OVERLAY v1.1", Color.rgb(24, 155, 92)) {
             if (!Settings.canDrawOverlays(this)) {
                 Toast.makeText(this, "Bật Quyền Overlay (mục 1) trước!", Toast.LENGTH_SHORT).show()
                 return@styledBtn
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         val hasOverlay = Settings.canDrawOverlays(this)
         val hasAcc = LinkAutoService.instance != null
         tvOverlayStatus.text = "1. Quyền nổi Overlay: " + if (hasOverlay) "✅ ĐÃ BẬT" else "❌ CHƯA BẬT"
-        tvAccStatus.text = "2. Dịch vụ Hỗ trợ (LinkAuto v1.0): " + if (hasAcc) "✅ ĐÃ BẬT" else "❌ CHƯA BẬT"
+        tvAccStatus.text = "2. Dịch vụ Hỗ trợ (LinkAuto v1.1): " + if (hasAcc) "✅ ĐÃ BẬT" else "❌ CHƯA BẬT"
     }
 
     @Deprecated("Deprecated in Java")
